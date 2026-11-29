@@ -1,0 +1,57 @@
+[package]
+name = "taskbar-lyrics"
+version = "0.1.0"
+edition = "2024"
+description = "Lightweight Windows taskbar karaoke lyrics overlay using BetterLyrics API and SMTC (Spotify, YouTube, etc.)"
+license = "MIT"
+readme = "README.md"
+keywords = ["lyrics", "taskbar", "windows", "betterlyrics", "smtc"]
+categories = ["multimedia", "os::windows-apis"]
+
+[dependencies]
+clap = { version = "4.6", features = ["derive"] }
+dirs = "7.0"
+quick-xml = "0.42"
+regex = "1.11"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tokio = { version = "1.44", features = ["rt-multi-thread", "macros", "sync", "time"] }
+toml = "1.2"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+[target.'cfg(windows)'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "native-tls", "charset", "http2", "system-proxy"] }
+windows-numerics = "0.3"
+windows = { version = "0.62", features = [
+    "Foundation",
+    "Foundation_Collections",
+    "Foundation_Numerics",
+    "Media_Control",
+    "Win32_Foundation",
+    "Win32_Graphics_Direct2D",
+    "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_DirectWrite",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Gdi",
+    "Win32_System_Com",
+    "Win32_System_Console",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(not(windows))'.dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "gzip", "rustls-tls", "charset", "http2", "system-proxy"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = "symbols"

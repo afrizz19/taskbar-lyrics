@@ -1,0 +1,63 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag name (e.g. v0.1.0)"
+        required: true
+        default: "v0.1.0"
+
+permissions:
+  contents: write
+
+jobs:
+  release-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Run clippy and tests
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test
+
+      - name: Build Windows release binary
+        run: cargo build --release
+
+      - name: Package release asset
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Copy-Item target/release/taskbar-lyrics.exe dist/taskbar-lyrics-windows-x86_64.exe
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: taskbar-lyrics-windows-x86_64
+          path: dist/taskbar-lyrics-windows-x86_64.exe
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = if ("${{ github.event_name }}" -eq "workflow_dispatch") { "${{ inputs.tag }}" } else { "${{ github.ref_name }}" }
+          gh release view "$tag" *>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload "$tag" dist/taskbar-lyrics-windows-x86_64.exe --clobber
+          } else {
+            gh release create "$tag" dist/taskbar-lyrics-windows-x86_64.exe `
+              --target "${{ github.sha }}" `
+              --title "taskbar-lyrics $tag" `
+              --generate-notes
+          }
