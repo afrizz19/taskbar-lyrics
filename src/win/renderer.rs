@@ -17,7 +17,7 @@ use windows::Win32::Graphics::Direct2D::{
 use windows::Win32::Graphics::DirectWrite::{
     DWRITE_FACTORY_TYPE_SHARED, DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL,
     DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_HIT_TEST_METRICS,
-    DWRITE_PARAGRAPH_ALIGNMENT_CENTER, DWRITE_READING_DIRECTION_LEFT_TO_RIGHT,
+    DWRITE_PARAGRAPH_ALIGNMENT_NEAR, DWRITE_READING_DIRECTION_LEFT_TO_RIGHT,
     DWRITE_READING_DIRECTION_RIGHT_TO_LEFT, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_TEXT_METRICS,
     DWRITE_WORD_WRAPPING_NO_WRAP, DWriteCreateFactory, IDWriteFactory, IDWriteTextFormat,
     IDWriteTextLayout,
@@ -69,6 +69,8 @@ struct CachedLayout {
     font_size_px: f32,
     is_rtl: bool,
     layout: IDWriteTextLayout,
+    left_offset: f32,
+    top_offset: f32,
     total_width: f32,
     total_height: f32,
 }
@@ -215,12 +217,18 @@ impl TaskbarRenderer {
             self.secondary_cache = None;
         }
 
-        // Compute karaoke pixel cutoff & smooth scroll offset
+        // Compute karaoke pixel cutoff & smooth scroll offset (all relative to 0..pc.total_width)
         let (cutoff_x, target_scroll_x) = if let (Some(view), Some(pc)) =
             (content.active, &self.primary_cache)
         {
             let cut = if cfg.karaoke_highlight && view.is_word_synced && !view.words.is_empty() {
-                compute_karaoke_cutoff_x(&pc.layout, &view.words, pc.total_width, view.is_rtl)
+                compute_karaoke_cutoff_x(
+                    &pc.layout,
+                    &view.words,
+                    pc.left_offset,
+                    pc.total_width,
+                    view.is_rtl,
+                )
             } else if cfg.karaoke_highlight && !view.is_interlude && view.line_progress > 0.0 {
                 if view.is_rtl {
                     pc.total_width * (1.0 - view.line_progress)
@@ -236,8 +244,7 @@ impl TaskbarRenderer {
             let max_scroll = (pc.total_width - inner_w).max(0.0);
             let desired_scroll = if max_scroll > 1.0 {
                 if view.is_rtl {
-                    let focus = cut;
-                    (focus - inner_w * 0.45).clamp(0.0, max_scroll)
+                    (cut - inner_w * 0.45).clamp(0.0, max_scroll)
                 } else {
                     (cut - inner_w * 0.55).clamp(0.0, max_scroll)
                 }
@@ -330,8 +337,8 @@ impl TaskbarRenderer {
                 };
 
                 let origin = Vector2 {
-                    X: draw_x,
-                    Y: top_y,
+                    X: draw_x - pc.left_offset,
+                    Y: top_y - pc.top_offset,
                 };
 
                 if let Some(view) = content.active {
@@ -403,7 +410,10 @@ impl TaskbarRenderer {
                     };
                     let sec_y = top_y + pc.total_height + gap;
                     self.rt.DrawTextLayout(
-                        Vector2 { X: sec_x, Y: sec_y },
+                        Vector2 {
+                            X: sec_x - sc.left_offset,
+                            Y: sec_y - sc.top_offset,
+                        },
                         &sc.layout,
                         &sec_brush,
                         D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT,
@@ -542,7 +552,7 @@ impl TaskbarRenderer {
         unsafe {
             let _ = format.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
             let _ = format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-            let _ = format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER);
+            let _ = format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR);
             let _ = format.SetReadingDirection(if is_rtl {
                 DWRITE_READING_DIRECTION_RIGHT_TO_LEFT
             } else {
@@ -551,7 +561,8 @@ impl TaskbarRenderer {
         }
 
         let utf16: Vec<u16> = text.encode_utf16().collect();
-        let layout = unsafe { dwrite.CreateTextLayout(&utf16, &format, 10_000.0, 200.0) }
+        let max_h = (font_size_px * 2.5).max(40.0);
+        let layout = unsafe { dwrite.CreateTextLayout(&utf16, &format, 10_000.0, max_h) }
             .map_err(|e| format!("CreateTextLayout failed: {e}"))?;
 
         let mut metrics = DWRITE_TEXT_METRICS::default();
@@ -564,6 +575,8 @@ impl TaskbarRenderer {
             font_size_px,
             is_rtl,
             layout,
+            left_offset: metrics.left,
+            top_offset: metrics.top,
             total_width: metrics.widthIncludingTrailingWhitespace.max(metrics.width),
             total_height: metrics.height,
         });
@@ -586,6 +599,7 @@ impl TaskbarRenderer {
 fn compute_karaoke_cutoff_x(
     layout: &IDWriteTextLayout,
     words: &[WordSlice],
+    left_offset: f32,
     total_width: f32,
     is_rtl: bool,
 ) -> f32 {
@@ -601,12 +615,13 @@ fn compute_karaoke_cutoff_x(
         if w.utf16_len == 0 {
             continue;
         }
-        if let Some((left, width)) = measure_range(layout, w.utf16_start, w.utf16_len) {
+        if let Some((raw_left, width)) = measure_range(layout, w.utf16_start, w.utf16_len) {
+            let left = raw_left - left_offset;
             let frac = w.progress.clamp(0.0, 1.0);
             if is_rtl {
-                return left + width * (1.0 - frac);
+                return (left + width * (1.0 - frac)).clamp(0.0, total_width);
             } else {
-                return left + width * frac;
+                return (left + width * frac).clamp(0.0, total_width);
             }
         }
     }

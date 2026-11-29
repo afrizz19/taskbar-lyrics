@@ -197,6 +197,11 @@ pub fn default_cache_dir() -> PathBuf {
     base.join("taskbar-lyrics").join("cache")
 }
 
+pub fn default_log_path() -> PathBuf {
+    let base = dirs::cache_dir().unwrap_or_else(std::env::temp_dir);
+    base.join("taskbar-lyrics").join("taskbar-lyrics.log")
+}
+
 pub fn load_or_create_config(path: Option<&Path>) -> (AppConfig, PathBuf) {
     let target = path.map(PathBuf::from).unwrap_or_else(default_config_path);
 

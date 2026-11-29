@@ -1,6 +1,6 @@
 [package]
 name = "taskbar-lyrics"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Lightweight Windows taskbar karaoke lyrics overlay using BetterLyrics API and SMTC (Spotify, YouTube, etc.)"
 license = "MIT"

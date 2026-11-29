@@ -44,6 +44,7 @@ pub const CMD_TOGGLE_TRANSLIT: u16 = 1303;
 pub const CMD_TOGGLE_CLICK_THROUGH: u16 = 1304;
 pub const CMD_TOGGLE_FULLSCREEN_HIDE: u16 = 1305;
 pub const CMD_TOGGLE_ACCENT: u16 = 1306;
+pub const CMD_TOGGLE_BACKDROP_ALWAYS: u16 = 1307;
 
 pub const CMD_RELOAD_CONFIG: u16 = 1401;
 pub const CMD_OPEN_CONFIG_DIR: u16 = 1402;
@@ -51,6 +52,7 @@ pub const CMD_CLEAR_CACHE: u16 = 1403;
 pub const CMD_OPEN_BETTERLYRICS: u16 = 1404;
 pub const CMD_OPEN_UNISON_SONG: u16 = 1405;
 pub const CMD_OPEN_UNISON_CURATOR: u16 = 1406;
+pub const CMD_OPEN_LOG: u16 = 1407;
 pub const CMD_EXIT: u16 = 1499;
 
 pub const CMD_SOURCE_AUTO: u16 = 2000;
@@ -273,6 +275,12 @@ pub fn show_context_menu(hwnd: HWND, state: ContextMenuState<'_>) -> Option<u16>
                 "Click-Through Mode",
                 state.cfg.display.click_through,
             );
+            append_check(
+                disp_menu,
+                CMD_TOGGLE_BACKDROP_ALWAYS,
+                "Always Show Backdrop Pill",
+                state.cfg.display.show_backdrop == crate::config::BackdropMode::Always,
+            );
             append_popup(menu, disp_menu, "Display Options");
         }
 
@@ -331,6 +339,7 @@ pub fn show_context_menu(hwnd: HWND, state: ContextMenuState<'_>) -> Option<u16>
             CMD_OPEN_CONFIG_DIR as usize,
             "Open Config Folder",
         );
+        append_str(menu, MF_STRING, CMD_OPEN_LOG as usize, "Open Log File");
         append_str(
             menu,
             MF_STRING,

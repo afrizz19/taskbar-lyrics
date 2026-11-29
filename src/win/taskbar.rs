@@ -1,6 +1,8 @@
 use crate::config::{Alignment, DisplayConfig};
 use crate::win::theme::WindowsThemeInfo;
+use std::ffi::c_void;
 use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Graphics::Dwm::{DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
 };
@@ -9,7 +11,8 @@ use windows::Win32::UI::Shell::{
     ABE_BOTTOM, ABE_TOP, ABM_GETSTATE, ABM_GETTASKBARPOS, ABS_AUTOHIDE, APPBARDATA, SHAppBarMessage,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowRect, IsWindowVisible,
+    FindWindowExW, FindWindowW, GetClassNameW, GetForegroundWindow, GetWindowRect, IsIconic,
+    IsWindowVisible,
 };
 use windows::core::w;
 
@@ -86,8 +89,7 @@ pub fn compute_taskbar_placement(
         }
     }
 
-    // Only overlay horizontally oriented taskbars cleanly (top or bottom);
-    // fall back to monitor bottom edge if vertical taskbar is used on Windows 10.
+    // Only overlay horizontally oriented taskbars cleanly (top or bottom).
     let is_horizontal = if has_pos {
         pos_abd.uEdge == ABE_BOTTOM || pos_abd.uEdge == ABE_TOP
     } else {
@@ -119,7 +121,8 @@ pub fn compute_taskbar_placement(
         });
     }
 
-    let tray_rect = find_child_rect(taskbar_hwnd, w!("TrayNotifyWnd"));
+    let tray_rect = find_child_rect(taskbar_hwnd, w!("TrayNotifyWnd"))
+        .filter(|r| r.left > tb_rect.left + tb_w / 2 && (r.right - r.left) < tb_w / 2);
     let rebar_rect = find_child_rect(taskbar_hwnd, w!("ReBarWindow32"));
 
     let margin = (cfg.margin_x as f32 * scale).round() as i32;
@@ -162,7 +165,6 @@ pub fn compute_taskbar_placement(
                 };
                 tb_rect.left + widgets_offset
             } else {
-                // Left-aligned Windows 10/11: stay right of ReBar / Start if possible
                 let start_clearance = rebar_rect
                     .map(|r| r.left + (48.0 * scale).round() as i32)
                     .unwrap_or(tb_rect.left + (120.0 * scale).round() as i32);
@@ -185,7 +187,6 @@ pub fn compute_taskbar_placement(
         Alignment::Right | Alignment::Auto => {
             let right_edge = tray_left - margin;
             let left_bound = if win_theme.taskbar_centered {
-                // Leave room for centered Start + pinned/active icons
                 (tb_rect.left + (tb_w as f32 * 0.62) as i32).min(right_edge - min_w)
             } else {
                 tb_rect.left + (tb_w as f32 * 0.45) as i32
@@ -226,7 +227,11 @@ fn is_fullscreen_app_on_monitor(taskbar_hwnd: HWND, mon_rect: Option<RECT>) -> b
         return false;
     };
     let fg = unsafe { GetForegroundWindow() };
-    if fg.is_invalid() || fg == taskbar_hwnd {
+    if fg.is_invalid()
+        || fg == taskbar_hwnd
+        || !unsafe { IsWindowVisible(fg) }.as_bool()
+        || unsafe { IsIconic(fg) }.as_bool()
+    {
         return false;
     }
 
@@ -241,6 +246,8 @@ fn is_fullscreen_app_on_monitor(taskbar_hwnd: HWND, mon_rect: Option<RECT>) -> b
                 | "Shell_TrayWnd"
                 | "Shell_SecondaryTrayWnd"
                 | "Windows.UI.Core.CoreWindow"
+                | "NotifyIconOverflowWindow"
+                | "TopLevelWindowForOverflowXamlIsland"
         ) {
             return false;
         }
@@ -254,7 +261,16 @@ fn is_fullscreen_app_on_monitor(taskbar_hwnd: HWND, mon_rect: Option<RECT>) -> b
     }
 
     let mut fg_rect = RECT::default();
-    if unsafe { GetWindowRect(fg, &mut fg_rect) }.is_err() {
+    let got_dwm = unsafe {
+        DwmGetWindowAttribute(
+            fg,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            &mut fg_rect as *mut RECT as *mut c_void,
+            std::mem::size_of::<RECT>() as u32,
+        )
+    }
+    .is_ok();
+    if !got_dwm && unsafe { GetWindowRect(fg, &mut fg_rect) }.is_err() {
         return false;
     }
 

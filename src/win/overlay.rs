@@ -1,5 +1,7 @@
 use crate::cache::LyricsCache;
-use crate::config::{Alignment, AppConfig, load_or_create_config, save_config};
+use crate::config::{
+    Alignment, AppConfig, BackdropMode, default_log_path, load_or_create_config, save_config,
+};
 use crate::lyrics::LyricsDocument;
 use crate::lyrics::client::{LookupOutcome, LyricsClient};
 use crate::lyrics::sync::resolve_active_line;
@@ -12,11 +14,12 @@ use crate::win::theme::{RenderPalette, WindowsThemeInfo, query_windows_theme, re
 use crate::win::tray::{
     CMD_ALIGN_AUTO, CMD_ALIGN_CENTER, CMD_ALIGN_LEFT, CMD_ALIGN_RIGHT, CMD_CLEAR_CACHE, CMD_EXIT,
     CMD_NEXT, CMD_OFFSET_MINUS_100, CMD_OFFSET_MINUS_500, CMD_OFFSET_PLUS_100, CMD_OFFSET_PLUS_500,
-    CMD_OFFSET_RESET, CMD_OPEN_BETTERLYRICS, CMD_OPEN_CONFIG_DIR, CMD_OPEN_UNISON_CURATOR,
-    CMD_OPEN_UNISON_SONG, CMD_PLAY_PAUSE, CMD_PREV, CMD_RELOAD_CONFIG, CMD_SOURCE_AUTO,
-    CMD_SOURCE_BASE, CMD_TOGGLE_ACCENT, CMD_TOGGLE_CLICK_THROUGH, CMD_TOGGLE_DRAG_UNLOCK,
-    CMD_TOGGLE_FULLSCREEN_HIDE, CMD_TOGGLE_KARAOKE, CMD_TOGGLE_TRANSLIT, CMD_TOGGLE_TWO_LINE,
-    ContextMenuState, TrayIcon, WM_APP_TRAY, open_url_or_path, show_context_menu,
+    CMD_OFFSET_RESET, CMD_OPEN_BETTERLYRICS, CMD_OPEN_CONFIG_DIR, CMD_OPEN_LOG,
+    CMD_OPEN_UNISON_CURATOR, CMD_OPEN_UNISON_SONG, CMD_PLAY_PAUSE, CMD_PREV, CMD_RELOAD_CONFIG,
+    CMD_SOURCE_AUTO, CMD_SOURCE_BASE, CMD_TOGGLE_ACCENT, CMD_TOGGLE_BACKDROP_ALWAYS,
+    CMD_TOGGLE_CLICK_THROUGH, CMD_TOGGLE_DRAG_UNLOCK, CMD_TOGGLE_FULLSCREEN_HIDE,
+    CMD_TOGGLE_KARAOKE, CMD_TOGGLE_TRANSLIT, CMD_TOGGLE_TWO_LINE, ContextMenuState, TrayIcon,
+    WM_APP_TRAY, open_url_or_path, show_context_menu,
 };
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -643,7 +646,11 @@ impl AppState {
             self.win_theme,
             self.cfg.display.hide_in_fullscreen,
         );
-        if force || new_pl != self.placement {
+        if new_pl != self.placement {
+            tracing::info!("Taskbar placement updated: {:?}", new_pl);
+            self.placement = new_pl;
+            self.last_render_key.clear();
+        } else if force {
             self.placement = new_pl;
             self.last_render_key.clear();
         }
@@ -763,7 +770,7 @@ impl AppState {
                 dragging: self.dragging,
             },
         ) {
-            tracing::debug!("Render error: {err}");
+            tracing::warn!("Render error: {err}");
         }
         self.set_visible(true);
     }
@@ -920,6 +927,15 @@ impl AppState {
                 self.update_click_through_style();
                 save_needed = true;
             }
+            CMD_TOGGLE_BACKDROP_ALWAYS => {
+                self.cfg.display.show_backdrop =
+                    if self.cfg.display.show_backdrop == BackdropMode::Always {
+                        BackdropMode::OnHover
+                    } else {
+                        BackdropMode::Always
+                    };
+                save_needed = true;
+            }
             CMD_SOURCE_AUTO => {
                 self.pinned_app_id = None;
                 let _ = self.worker_tx.send(WorkerCommand::SetPinnedApp(None));
@@ -961,6 +977,13 @@ impl AppState {
                     let _ = std::fs::create_dir_all(dir);
                     open_url_or_path(&dir.to_string_lossy());
                 }
+            }
+            CMD_OPEN_LOG => {
+                let log = default_log_path();
+                if let Some(parent) = log.parent() {
+                    let _ = std::fs::create_dir_all(parent);
+                }
+                open_url_or_path(&log.to_string_lossy());
             }
             CMD_CLEAR_CACHE => {
                 let _ = self.worker_tx.send(WorkerCommand::ClearCache);
